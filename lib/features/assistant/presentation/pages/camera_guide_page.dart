@@ -2,11 +2,13 @@ import 'dart:async';
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../l10n/app_localizations.dart';
 import '../controllers/camera_guide_controller.dart';
 import '../models/camera_guide_copy.dart';
+import '../models/room_exit_demo.dart';
 import '../widgets/camera_preview_frame.dart';
 
 class CameraGuidePage extends StatefulWidget {
@@ -82,28 +84,45 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
           Expanded(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: _preview(context),
+              child: _preview(),
             ),
           ),
-          _statusPanel(),
+          ConstrainedBox(
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(context).height * 0.40,
+            ),
+            child: SingleChildScrollView(child: _statusPanel()),
+          ),
         ],
       ),
     ),
   );
 
-  Widget _preview(BuildContext context) {
+  Widget _preview() {
     final camera = _controller.camera;
     final previewSize = camera?.value.previewSize;
-    if (camera == null ||
-        !camera.value.isInitialized ||
-        previewSize == null) {
-      return const ColoredBox(color: Colors.black);
+    if (camera == null || !camera.value.isInitialized || previewSize == null) {
+      return const CameraPreviewFrame(
+        previewSize: Size(1280, 720),
+        isLandscape: false,
+        child: ColoredBox(color: Colors.black),
+      );
     }
     return CameraPreviewFrame(
       previewSize: previewSize,
-      orientation: MediaQuery.orientationOf(context),
+      isLandscape: _isCameraLandscape(camera.value),
       child: CameraPreview(camera),
     );
+  }
+
+  bool _isCameraLandscape(CameraValue value) {
+    final orientation = value.isRecordingVideo
+        ? value.recordingOrientation ?? value.deviceOrientation
+        : (value.previewPauseOrientation ??
+              value.lockedCaptureOrientation ??
+              value.deviceOrientation);
+    return orientation == DeviceOrientation.landscapeLeft ||
+        orientation == DeviceOrientation.landscapeRight;
   }
 
   Widget _header(BuildContext context) => Padding(
@@ -175,6 +194,32 @@ class _CameraGuidePageState extends State<CameraGuidePage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (roomExitDemoEnabled) ...[
+            const Text(
+              'Simulasi pendamping. Tetap diam; kamera belum menentukan rute keluar.',
+              style: TextStyle(color: Colors.white70, fontSize: 12),
+            ),
+            Wrap(
+              spacing: 8,
+              children: RoomExitDemoStep.values
+                  .map(
+                    (step) => IconButton(
+                      tooltip: 'Simulasi ${step.label}',
+                      onPressed: _controller.state == CameraGuideState.active
+                          ? () => unawaited(_controller.announceDemoStep(step))
+                          : null,
+                      color: Colors.white,
+                      icon: Icon(switch (step) {
+                        RoomExitDemoStep.straight => Icons.arrow_upward,
+                        RoomExitDemoStep.left => Icons.turn_left,
+                        RoomExitDemoStep.right => Icons.turn_right,
+                        RoomExitDemoStep.arrived => Icons.flag_outlined,
+                      }),
+                    ),
+                  )
+                  .toList(),
+            ),
+          ],
           Text(
             _controller.state == CameraGuideState.permissionDenied
                 ? l10n.cameraGuidePermissionRequired
