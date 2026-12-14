@@ -2,51 +2,79 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+/// Displays a live camera preview inside a fixed aspect-ratio frame without
+/// stretching or squishing the underlying camera texture.
 class CameraPreviewFrame extends StatelessWidget {
   const CameraPreviewFrame({
     required this.previewSize,
+    required this.isLandscape,
     required this.child,
-    required this.orientation,
+    this.targetAspectRatio = portrait16x9,
     super.key,
   });
 
+  /// Vertical 16:9 (9:16) aspect ratio for portrait camera guidance.
+  static const double portrait16x9 = 9 / 16;
+
   static const frameKey = Key('camera-preview-frame');
+  static const fittedPreviewKey = Key('camera-preview-fitted');
+  static const nativePreviewKey = Key('camera-preview-native');
 
   final Size previewSize;
+  final bool isLandscape;
+  final double targetAspectRatio;
   final Widget child;
-  final Orientation orientation;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
+      final safeTargetRatio = targetAspectRatio > 0
+          ? targetAspectRatio
+          : portrait16x9;
+      var frameWidth = constraints.maxWidth;
+      var frameHeight = frameWidth / safeTargetRatio;
+      if (frameHeight > constraints.maxHeight) {
+        frameHeight = constraints.maxHeight;
+        frameWidth = frameHeight * safeTargetRatio;
+      }
+
       final longSide = math.max(previewSize.width, previewSize.height);
       final shortSide = math.min(previewSize.width, previewSize.height);
-      final ratio = orientation == Orientation.portrait
-          ? shortSide / longSide
-          : longSide / shortSide;
-      var width = constraints.maxWidth;
-      var height = width / ratio;
-      if (height > constraints.maxHeight) {
-        height = constraints.maxHeight;
-        width = height * ratio;
-      }
+      final naturalWidth = isLandscape ? longSide : shortSide;
+      final naturalHeight = isLandscape ? shortSide : longSide;
 
       return Center(
         child: SizedBox(
           key: frameKey,
-          width: width,
-          height: height,
+          width: frameWidth,
+          height: frameHeight,
           child: ClipRRect(
             borderRadius: BorderRadius.circular(20),
             child: Stack(
               fit: StackFit.expand,
               children: [
-                child,
+                if (naturalWidth > 0 && naturalHeight > 0)
+                  FittedBox(
+                    key: fittedPreviewKey,
+                    fit: BoxFit.cover,
+                    clipBehavior: Clip.hardEdge,
+                    child: SizedBox(
+                      key: nativePreviewKey,
+                      width: naturalWidth,
+                      height: naturalHeight,
+                      child: child,
+                    ),
+                  )
+                else
+                  const ColoredBox(color: Colors.black),
                 IgnorePointer(
                   child: DecoratedBox(
                     decoration: BoxDecoration(
                       borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: Colors.white70, width: 2),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.25),
+                        width: 1.5,
+                      ),
                     ),
                   ),
                 ),
