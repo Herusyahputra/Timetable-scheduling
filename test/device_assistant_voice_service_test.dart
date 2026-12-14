@@ -1,7 +1,37 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:speech_to_text/speech_recognition_result.dart';
+import 'package:speech_to_text/speech_to_text.dart';
+import 'package:speech_to_text_platform_interface/speech_to_text_platform_interface.dart';
 import 'package:timetable/features/assistant/data/services/device_assistant_voice_service.dart';
 import 'package:timetable/features/assistant/domain/services/assistant_voice_service.dart';
+
+class _FakeSpeechToTextPlatform extends SpeechToTextPlatform {
+  @override
+  Future<bool> initialize({
+    debugLogging = false,
+    List<SpeechConfigOption>? options,
+  }) async => true;
+
+  @override
+  Future<bool> listen({
+    String? localeId,
+    partialResults = true,
+    onDevice = false,
+    int listenMode = 0,
+    sampleRate = 0,
+    SpeechListenOptions? options,
+  }) async => true;
+
+  void emitResult(String words, ResultType resultType) {
+    onTextRecognition!(
+      '{"alternates":[{"recognizedWords":"$words","confidence":0.9}],'
+      '"resultType":${resultType.value}}',
+    );
+  }
+
+  void emitStatus(String status) => onStatus!(status);
+}
 
 class _FakeRecognizer implements AssistantSpeechRecognizerClient {
   AssistantVoiceResultCallback? onResult;
@@ -55,6 +85,57 @@ class _FakeSynthesizer implements AssistantSpeechSynthesizerClient {
 }
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('recognizer completes only after the done status', () async {
+    SpeechToTextPlatform.instance = _FakeSpeechToTextPlatform();
+    final speech = SpeechToText.withMethodChannel();
+    final recognizer = SpeechToTextRecognizerClient(speech: speech);
+    var doneCalls = 0;
+
+    expect(
+      await recognizer.initialize(
+        handleError: (_) {},
+        handleDone: () => doneCalls += 1,
+      ),
+      isTrue,
+    );
+
+    speech.statusListener!(SpeechToText.notListeningStatus);
+    expect(doneCalls, 0);
+
+    speech.statusListener!(SpeechToText.doneStatus);
+    expect(doneCalls, 1);
+  });
+
+  test('recognizer waits for fallback final result after partial speech', () async {
+    final platform = _FakeSpeechToTextPlatform();
+    SpeechToTextPlatform.instance = platform;
+    final recognizer = SpeechToTextRecognizerClient(
+      speech: SpeechToText.withMethodChannel(),
+    );
+    final results = <AssistantVoiceResult>[];
+    var doneCalls = 0;
+
+    await recognizer.initialize(
+      handleError: (_) {},
+      handleDone: () => doneCalls += 1,
+    );
+    await recognizer.listen(localeId: 'id-ID', handleResult: results.add);
+
+    platform.emitStatus(SpeechToText.listeningStatus);
+    platform.emitResult('Aku mau ke Manggarai', ResultType.partial);
+    platform.emitStatus('doneNoResult');
+
+    expect(results.single.isFinal, isFalse);
+    expect(doneCalls, 0);
+
+    platform.emitResult('Aku mau ke Manggarai', ResultType.finalResult);
+
+    expect(results.last.isFinal, isTrue);
+    expect(doneCalls, 1);
+  });
+
   test(
     'device voice service forwards recognition and TTS operations',
     () async {

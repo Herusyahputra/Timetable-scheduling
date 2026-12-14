@@ -31,6 +31,8 @@ class SpeechToTextRecognizerClient implements AssistantSpeechRecognizerClient {
     : _speech = speech ?? SpeechToText();
 
   final SpeechToText _speech;
+  bool _hasNonEmptyResult = false;
+  bool _hasFinalResult = false;
 
   @override
   Future<bool> initialize({
@@ -40,7 +42,8 @@ class SpeechToTextRecognizerClient implements AssistantSpeechRecognizerClient {
     return _speech.initialize(
       onError: handleError,
       onStatus: (status) {
-        if (status == 'done' || status == 'notListening') handleDone();
+        final canComplete = !_hasNonEmptyResult || _hasFinalResult;
+        if (status == SpeechToText.doneStatus && canComplete) handleDone();
       },
       options: <SpeechConfigOption>[SpeechToText.androidNoBluetooth],
     );
@@ -51,10 +54,18 @@ class SpeechToTextRecognizerClient implements AssistantSpeechRecognizerClient {
     required String localeId,
     required AssistantVoiceResultCallback handleResult,
   }) async {
+    _hasNonEmptyResult = false;
+    _hasFinalResult = false;
     await _speech.listen(
-      onResult: (SpeechRecognitionResult result) => handleResult(
-        AssistantVoiceResult(result.recognizedWords, result.finalResult),
-      ),
+      onResult: (SpeechRecognitionResult result) {
+        if (result.recognizedWords.trim().isNotEmpty) {
+          _hasNonEmptyResult = true;
+        }
+        if (result.finalResult) _hasFinalResult = true;
+        handleResult(
+          AssistantVoiceResult(result.recognizedWords, result.finalResult),
+        );
+      },
       listenOptions: SpeechListenOptions(
         localeId: localeId,
         listenFor: const Duration(seconds: 30),
